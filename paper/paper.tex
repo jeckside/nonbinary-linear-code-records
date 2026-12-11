@@ -1,0 +1,420 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+\fi
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{geometry}
+\usepackage{hyperref}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{microtype}
+
+\geometry{margin=2.4cm}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{remark}[theorem]{Remark}
+
+\newcommand{\Fq}{\mathbb{F}_q}
+\newcommand{\Fthree}{\mathbb{F}_3}
+\newcommand{\Ffour}{\mathbb{F}_4}
+\newcommand{\wt}{\operatorname{wt}}
+\newcommand{\PG}{\operatorname{PG}}
+\newcommand{\lcm}{\operatorname{lcm}}
+
+\title{\textbf{New Non-Binary Linear Codes via Joint Nested Quasi-Twisted Orbit Optimization}}
+
+\author{
+  Eugene Volokitin\\
+  \small Saint Petersburg State University of Aerospace Instrumentation (SUAI)\\
+  \small Saint Petersburg, Russia\\
+  \small \texttt{volokitineugene@gmail.com}
+}
+
+\date{December 11, 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+We present a joint orbit-weight matrix optimization framework for constructing primitive linear codes of the Construction~X type from nested $1$-generator quasi-twisted (QT) codes over finite fields $\Fq$. Unlike classical two-stage searches that fix an optimal subcode $C_1$ before optimizing a supercode $C_0 \supset C_1$, our formulation encodes the nested pair $(C_1, C_0)$ together with an auxiliary tail matrix $T \in \Fq^{s \times r}$ inside a single exact projective orbit-weight matrix with per-orbit distance thresholds. We further identify a structural obstruction in composite-length nested splits caused by short-period irreducible factors of the subcode check polynomial, establish a clean full-factor-period selection criterion, and extend the auxiliary tail to arbitrary lengths $r \ge 2$ for codimension $s = 2$ via cyclic $\PG(1,q)$ columns achieving the Griesmer-optimal tail distance $r - \lceil r/(q+1) \rceil$.
+
+Applying a 24-thread Rust implementation of Breakout Tabu Search with a deterministic full-pool $1$-swap finisher across non-binary fields, we discover \textbf{five new primitive best-known linear codes}---one quaternary code $[166, 11, 106]_4$ and four ternary codes $[221, 13, 127]_3$, $[211, 13, 120]_3$, $[177, 13, 99]_3$, and $[143, 13, 78]_3$---that strictly improve the lower bounds in Markus Grassl's live database \texttt{codetables.de}, including a $+2$ minimum-distance jump at $[221, 13]_3$ ($125 \to 127$). Together with $14$ secondary punctured and zero-extended corollaries derived strictly from our own five primitive codes (including a $+2$ improvement at $[220, 13, 126]_3$), these constructions improve \textbf{19 entries} of \texttt{codetables.de}. Every primary code and secondary corollary is independently proved exact by exhaustive enumeration over all $(q^k - 1)/(q - 1)$ projective codewords in both Rust and an independent pure-Python verifier, supplemented by negative tamper tests, algebraic polynomial round-trip checks, and runnable \textsc{Magma} and \textsc{SageMath} scripts.
+\end{abstract}
+
+\noindent\textbf{Keywords:} Linear codes; Best-known linear codes; Quasi-twisted codes; Construction~X; Orbit-weight matrix; Ternary codes; Quaternary codes; Tabu search.
+
+\noindent\textbf{MSC 2020:} 94B05, 94B15, 94B65, 11T71.
+
+% ============================================================================
+\section{Introduction}
+% ============================================================================
+
+A central open problem in algebraic coding theory is the determination of $d_q(n,k)$, the largest minimum Hamming distance among all linear $[n, k]_q$ codes over the finite field $\Fq$. The authoritative benchmark for known lower and upper bounds on $d_q(n,k)$ is Markus Grassl's online database \texttt{codetables.de}~\cite{Grassl2007}, which tracks explicit constructions over $\Fq$ for $q \in \{2,3,4,5,7,8,9\}$.
+
+Over the past two decades, a large fraction of record-breaking non-binary linear codes have been discovered within the family of $1$-generator quasi-cyclic (QC) and quasi-twisted (QT) codes~\cite{AydinSiapRayChaudhuri2001,ChenAydinGulliver2012,AkreAydinHarringtonMatthews2023}. A major computational breakthrough for small-to-medium dimensions is the orbit-weight matrix (ASR) method, which exploits the automorphism induced by $\lambda$-constacyclic shifts to collapse all $(q^k - 1)/(q - 1)$ projective messages into $N_{\mathrm{orb}} \approx (q^k - 1)/((q - 1)m)$ shift orbits. Selecting $p$ generator polynomials $f_1(x), \dots, f_p(x)$ then reduces to choosing $p$ columns of an exact nonnegative integer matrix $W \in \mathbb{Z}_{\ge 0}^{N_{\mathrm{orb}} \times M}$ so as to maximize the minimum row sum.
+
+However, pure $1$-generator QT codes are restricted to lengths $n = pm$ and often stall $1$--$2$ units below current \texttt{codetables.de} bounds. Standard Construction~X~\cite{Sloane1972} overcomes the length restriction by nesting a codimension-$s$ subcode $C_1 \subset C_0$ of length $n_0 = pm$ and appending an $r$-column tail code $C_{\mathrm{tail}}$ of dimension $s$ to cosets of $C_1$ in $C_0$, producing a linear $[pm + r, k]_q$ code. Traditionally, searches over nested QT codes proceed in two decoupled stages: first find a good subcode $C_1$, and then search for a supercode $C_0 \supset C_1$ (or fix a known code from a catalog). This decoupling severely restricts the feasible space because the optimal pair $(C_1, C_0)$ for the extended length $pm + r$ rarely has $C_1$ individually optimal in isolation.
+
+In this work, we eliminate the two-stage bottleneck by optimizing $(C_1, C_0)$ \emph{jointly} in a single per-orbit combinatorial problem. Our main contributions are:
+\begin{enumerate}
+    \item \textbf{Joint Nested-QT Orbit Optimization (Sections~\ref{sec:construction}--\ref{sec:algorithm}):} We formulate Construction~X over $1$-generator QT codes as a single exact orbit-weight problem with heterogeneous per-orbit distance thresholds $d_{\mathrm{need}}(\mathcal{O}) = \max(1, d_{\mathrm{target}} - \wt_{\mathrm{tail}}(\mathcal{O}))$, where $\wt_{\mathrm{tail}}(\mathcal{O})$ is invariant across every $\lambda$-constacyclic shift orbit.
+    \item \textbf{Full-Factor-Period Clean Split Criterion and Cyclic-MDS Tails (Section~\ref{sec:construction}):} We prove why composite block lengths $m$ with short-period irreducible factors inside the subcode check polynomial $h_1(x)$ generate persistent low-weight orbit obstructions, and we introduce a generalized cyclic $\PG(1,q)$ tail construction for $s=2$ and arbitrary $r \ge 2$ achieving the Griesmer-optimal distance $d_{\mathrm{tail}} = r - \lceil r/(q+1) \rceil$.
+    \item \textbf{Five New Primitive World-Record Linear Codes and 19 Total Table Improvements (Section~\ref{sec:results}):} Using a 24-thread Rust solver, we discover five brand-new primitive linear codes---none derived from any previously known code in \texttt{codetables.de} or prior literature:
+    \[
+      [166, 11, 106]_4,\quad
+      [221, 13, 127]_3,\quad
+      [211, 13, 120]_3,\quad
+      [177, 13, 99]_3,\quad
+      [143, 13, 78]_3.
+    \]
+    In particular, $[221, 13, 127]_3$ improves the live \texttt{codetables.de} lower bound by $+2$ ($125 \to 127$). Together with $14$ verified secondary corollaries obtained strictly by puncturing or zero-extending our own five primitive codes (including $[220, 13, 126]_3$, also $+2$ over $124$), we improve $19$ entries of \texttt{codetables.de} ($17$ over $\Fthree$ and $2$ over $\Ffour$).
+    \item \textbf{Zero-Trust Exact Verification and Reproducibility (Section~\ref{sec:verification}):} Every primary code and secondary corollary is verified exhaustively over all $797{,}161$ (for $[n,13]_3$) or $1{,}398{,}101$ (for $[n,11]_4$) projective codewords by two completely independent implementations (Rust and pure Python), verified against live \texttt{codetables.de} and 2024--2026 preprints (including~\cite{YuChenSunZhu2026}), and accompanied by self-checking \textsc{Magma} and \textsc{SageMath} scripts.
+\end{enumerate}
+
+% ============================================================================
+\section{Algebraic Construction}\label{sec:construction}
+% ============================================================================
+
+Let $\Fq$ be the finite field of order $q$, let $m \ge 2$ satisfy $\gcd(m, q) = 1$, and let $\lambda \in \Fq^*$. Consider the quotient ring $R_{m,\lambda} = \Fq[x] / \langle x^m - \lambda \rangle$, whose elements are identified with vectors of length $m$ over $\Fq$ via polynomial coefficient expansion. Multiplication by $x$ in $R_{m,\lambda}$ acts as the $\lambda$-constacyclic right shift
+\[
+  T_\lambda(c_0, c_1, \dots, c_{m-1}) = (\lambda c_{m-1}, c_0, \dots, c_{m-2}),
+\]
+which preserves Hamming weight.
+
+\subsection{Nested $1$-Generator Quasi-Twisted Codes with Tail Matrix}
+
+Let $h_0(x) \in \Fq[x]$ be a monic divisor of $x^m - \lambda$ of degree $k$, and let $g_0(x) = (x^m - \lambda)/h_0(x)$. Assume $h_0(x)$ admits a nontrivial monic factorization
+\[
+  h_0(x) = q_{\mathrm{ext}}(x)\, h_1(x), \qquad \deg(q_{\mathrm{ext}}) = s \ge 1, \qquad \deg(h_1) = k - s \ge 1,
+\]
+with $q_{\mathrm{ext}}(0) \neq 0$. Choose $p \ge 2$ polynomials $f_1(x), \dots, f_p(x) \in \Fq[x]$ with $\deg(f_b) < k$ and $\gcd(f_b, h_0)$ not simultaneously divisible by any common factor of $h_0$. Let $T \in \Fq^{s \times r}$ be a tail generator matrix of rank $s$ (so $r \ge s$) defining an auxiliary $[r, s, d_{\mathrm{tail}}]_q$ linear code $C_{\mathrm{tail}}$.
+
+For every message polynomial $u(x) \in \Fq[x]$ with $\deg(u) < k$, write the Euclidean remainder $\bar{u}(x) = u(x) \bmod q_{\mathrm{ext}}(x)$ as a row vector $\mathbf{r}(u) \in \Fq^s$ of its coefficients in degrees $0, \dots, s-1$. We define the \emph{Joint Nested Quasi-Twisted (NQT) code} $C(h_0, q_{\mathrm{ext}}; f_1, \dots, f_p; T) \subseteq \Fq^{pm + r}$ as the image of the $\Fq$-linear encoding map
+\begin{equation}\label{eq:nqt_map}
+  \Phi(u) = \Big(\, u(x)g_0(x)f_1(x) \bmod (x^m - \lambda),\;\dots,\; u(x)g_0(x)f_p(x) \bmod (x^m - \lambda),\; \mathbf{r}(u)\,T \,\Big).
+\end{equation}
+Explicitly, row $i \in \{0, \dots, k-1\}$ of the generator matrix $G \in \Fq^{k \times (pm+r)}$ is $\Phi(x^i)$: block $b \in \{1, \dots, p\}$ consists of the $k$ successive $\lambda$-constacyclic shifts of $a_b(x) = g_0(x)f_b(x) \bmod (x^m - \lambda)$, and the $r$ tail columns of row $i$ equal $\mathbf{r}(x^i)\,T$.
+
+\begin{theorem}[Dimension, Orbit Invariance, and Exact Distance]\label{thm:nqt}
+Let $C = C(h_0, q_{\mathrm{ext}}; f_1, \dots, f_p; T)$ be defined by~\eqref{eq:nqt_map}, where $C_0$ is the $1$-generator $[pm, k]_q$ QT code given by the first $pm$ coordinates of $\Phi$ and $C_1 = \{\Phi(u)|_{[1..pm]} : q_{\mathrm{ext}}(x) \mid u(x)\}$ is its codimension-$s$ QT subcode with check polynomial $h_1(x)$. Assume $\gcd(f_1, \dots, f_p, h_0) = 1$. Then:
+\begin{enumerate}
+    \item $\dim_{\Fq}(C) = k$ and $\operatorname{len}(C) = pm + r$.
+    \item For every message $u(x)$ with $\deg(u) < k$, the $\lambda$-constacyclic shift action $u(x) \mapsto x u(x) \bmod h_0(x)$ preserves the QT block weights $\wt(u g_0 f_b \bmod (x^m - \lambda))$ for all $b \in \{1,\dots,p\}$. Moreover, the tail map satisfies:
+    \begin{itemize}
+        \item if $q_{\mathrm{ext}}(x) \mid u(x)$, then $\mathbf{r}(x^j u \bmod h_0) = \mathbf{0}$ for all $j \ge 0$, so every orbit in $C_1$ receives tail weight $0$;
+        \item if $q_{\mathrm{ext}}(x) \nmid u(x)$, then $\mathbf{r}(x^j u \bmod h_0) \neq \mathbf{0}$ for all $j \ge 0$, so every codeword in the shift orbit of $u$ receives tail weight at least $d_{\mathrm{tail}} = d(C_{\mathrm{tail}})$.
+    \end{itemize}
+    \item Consequently, the minimum distance of $C$ satisfies
+    \begin{equation}\label{eq:exact_orbit_d}
+      d(C) \;\ge\; \min\!\Big\{\, \min_{\mathcal{O} \subset C_1 \setminus \{0\}} \sum_{b=1}^{p} W(\mathcal{O}, f_b),\;\; \min_{\mathcal{O} \subset C_0 \setminus C_1} \Big( \sum_{b=1}^{p} W(\mathcal{O}, f_b) + d_{\mathrm{tail}} \Big) \,\Big\},
+    \end{equation}
+    with \textbf{exact equality} whenever $C_{\mathrm{tail}}$ is a constant-weight code (in particular, for all $s = 1$ with $T = (1,\dots,1) \in \Fq^{1 \times r}$, where every nonzero coset codeword has exact tail weight $r$).
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+Since $\gcd(f_1, \dots, f_p, h_0) = 1$, there exist polynomials $a_1, \dots, a_p \in \Fq[x]$ with $\sum_b a_b f_b \equiv 1 \pmod{h_0}$. If $\Phi(u) = \mathbf{0}$, then $h_0 \mid u f_b$ for every $b$ (since $g_0 = (x^m - \lambda)/h_0$), whence $h_0 \mid u$, forcing $u = 0$ because $\deg(u) < k = \deg(h_0)$. Thus $\dim(C) = k$.
+
+For (2), multiplying $u(x)$ by $x$ modulo $h_0(x)$ changes $u(x)g_0(x)f_b(x) \bmod (x^m - \lambda)$ by a single $\lambda$-constacyclic shift $T_\lambda$, which is an isometry of $\Fq^m$. Because $q_{\mathrm{ext}} \mid h_0$ and $q_{\mathrm{ext}}(0) \neq 0$, multiplication by $x$ induces an invertible linear map on $\Fq[x]/\langle q_{\mathrm{ext}} \rangle$. Hence $\mathbf{r}(x^j u \bmod h_0) = \mathbf{0}$ iff $q_{\mathrm{ext}} \mid u$. When $q_{\mathrm{ext}} \nmid u$, $\mathbf{r}(x^j u \bmod h_0)$ is nonzero and therefore $\wt(\mathbf{r}(x^j u \bmod h_0)\,T) \ge d(C_{\mathrm{tail}}) = d_{\mathrm{tail}}$.
+
+For (3), taking the minimum over all nonzero projective shift orbits $\mathcal{O}$ yields~\eqref{eq:exact_orbit_d}. When $s = 1$ and $T = (1,\dots,1)$, every nonzero scalar $\mathbf{r}(u) \in \Fq^*$ maps to a vector of exact Hamming weight $r$, turning~\eqref{eq:exact_orbit_d} into an exact identity.
+\end{proof}
+
+\subsection{Generalized Cyclic-MDS Tails for $s = 2$}
+
+For $s = 1$, a linear factor $(x - c) \mid (x^m - \lambda)$ exists only when $\lambda = c^m \in (\Fq^*)^m$; in particular, when $\gcd(m, q-1) = q-1$ (or when $c = 1$), $s = 1$ occurs only at $\lambda = 1$ (quasi-cyclic codes). Allowing $s = 2$ with an irreducible quadratic $q_{\mathrm{ext}}(x)$ unlocks nontrivial twists $\lambda \neq 1$. To extend beyond $r \le q + 1$, we define the cyclic $\PG(1,q)$ tail matrix $T_{2,r} \in \Fq^{2 \times r}$ for any $r \ge 2$ by taking column $j \in \{0, \dots, r-1\}$ to be the $(j \bmod (q+1))$-th projective point in the canonical ordering $\{(1, \alpha) : \alpha \in \Fq\} \cup \{(0, 1)\}$.
+
+\begin{proposition}[Griesmer-Optimal Cyclic-MDS Tail]\label{prop:cyclic_mds}
+For every finite field $\Fq$ and every integer $r \ge 2$, the $2 \times r$ matrix $T_{2,r}$ generates an $[r, 2, d_{\mathrm{tail}}]_q$ linear code achieving the exact Griesmer bound
+\[
+  d_{\mathrm{tail}}(r, 2, q) \;=\; r - \left\lceil \frac{r}{q+1} \right\rceil.
+\]
+\end{proposition}
+
+\begin{proof}
+Every nonzero vector $\mathbf{u} = (u_0, u_1) \in \Fq^2 \setminus \{\mathbf{0}\}$ is orthogonal to at most one of the $q+1$ pairwise non-proportional points of $\PG(1,q)$. Since each point appears either $\lfloor r/(q+1) \rfloor$ or $\lceil r/(q+1) \rceil$ times among the $r$ columns of $T_{2,r}$, $\mathbf{u}\,T_{2,r}$ has at most $\lceil r/(q+1) \rceil$ zero coordinates, proving $d(C_{\mathrm{tail}}) = r - \lceil r/(q+1) \rceil$. Conversely, the Griesmer bound for $k = 2$ requires $r \ge d + \lceil d/q \rceil$, which is equivalent to $d \le r - \lceil r/(q+1) \rceil$.
+\end{proof}
+
+\subsection{Full-Factor-Period Clean Split Criterion}
+
+A crucial empirical finding of our experiments is that for composite block lengths $m$, naively choosing $h_1(x)$ to maximize the overall projective period of $h_1(x)$ frequently fails with $1$--$3$ unkillable violating orbits. The algebraic cause is straightforward:
+
+\begin{proposition}[Short-Period Factor Obstruction]\label{prop:clean_split}
+Suppose $h_1(x) = \prod_{j=1}^t \psi_j(x)$ divides $x^m - \lambda$ and possesses an irreducible factor $\psi_j(x)$ whose order (period) $\operatorname{ord}(\psi_j) = \min\{e \ge 1 : \psi_j(x) \mid (x^e - 1)\}$ is a proper divisor $m_0 \mid m$ with $m_0 \ll m$. Then $C_1$ contains a nonzero subcode $C_{\psi_j}$ whose codewords in each length-$m$ block are $m_0$-periodic repetitions of length-$m_0$ vectors, forcing every block weight on $C_{\psi_j}$ to be a multiple of $m / m_0$ and collapsing the diversity of orbit weights across candidate blocks $f_b$.
+\end{proposition}
+
+Accordingly, our search ranks all candidate pairs $(h_0, q_{\mathrm{ext}})$ primarily by the \emph{minimum irreducible factor period}
+\[
+  \operatorname{per}_{\min}(h_1) \;=\; \min_{\psi \mid h_1 \text{ irred.}} \operatorname{ord}(\psi),
+\]
+requiring $\operatorname{per}_{\min}(h_1) \ge \lceil m/2 \rceil$ (and prioritizing full-period splits $\operatorname{per}_{\min}(h_1) = m$, which holds automatically whenever $m$ is prime or $h_1$ is a product of primitive/full-period factors of $x^m - \lambda$). Furthermore, Galois-conjugate irreducible factors of $x^m - \lambda$ generate combinatorially isomorphic orbit-weight matrices, so testing a single representative per Galois equivalence class yields a $3\times$--$6\times$ speedup with zero loss of search coverage.
+
+% ============================================================================
+\section{Joint Orbit-Weight Matrix Optimization Algorithm}\label{sec:algorithm}
+% ============================================================================
+
+Fix $(q, k, m, \lambda, s)$ and a clean nested check-polynomial pair $h_0(x) = q_{\mathrm{ext}}(x) h_1(x) \mid (x^m - \lambda)$. Let $\mathcal{O}_1, \dots, \mathcal{O}_{N_{\mathrm{orb}}}$ be the complete list of nonzero projective $\lambda$-constacyclic shift orbits in $\Fq[x]/\langle h_0 \rangle$ (with total projective count $(q^k - 1)/(q - 1)$ partitioned exactly across all orbits). For a target distance $d_{\mathrm{target}}$ at length $n = pm + r$, Theorem~\ref{thm:nqt} assigns each orbit $\mathcal{O}_i$ an exact individual threshold:
+\[
+  d_{\mathrm{need}}(i) \;=\;
+  \begin{cases}
+    d_{\mathrm{target}}, & \text{if } q_{\mathrm{ext}}(x) \mid u_i(x) \;\; (\mathcal{O}_i \subset C_1),\\
+    \max(1,\; d_{\mathrm{target}} - d_{\mathrm{tail}}(r, s, q)), & \text{if } q_{\mathrm{ext}}(x) \nmid u_i(x) \;\; (\mathcal{O}_i \subset C_0 \setminus C_1).
+  \end{cases}
+\]
+We enumerate the canonical representative polynomials $f_c(x) \in \Fq[x]/\langle h_0 \rangle$ (up to nonzero scalar scaling and $\lambda$-constacyclic shift) and precompute the exact byte-packed orbit-weight matrix $W \in \{0,\dots,m\}^{N_{\mathrm{orb}} \times M}$, where $W[i, c] = \wt(u_i g_0 f_c \bmod (x^m - \lambda))$. Notice that because $W$ stores the exact weight on \emph{every} projective orbit, any selection of $p$ columns $(c_1, \dots, c_p)$ with $\sum_{b=1}^p W[i, c_b] \ge d_{\mathrm{need}}(i)$ for all $i = 1, \dots, N_{\mathrm{orb}}$ constitutes a \emph{rigorous mathematical proof} that $d(C) \ge d_{\mathrm{target}}$ (with zero heuristic sampling error).
+
+\begin{algorithm}[t]
+\caption{Joint Nested-QT Orbit Optimization (Breakout Tabu + Full-Pool $1$-Swap Finisher)}\label{alg:nqt}
+\begin{algorithmic}[1]
+\Require Orbit-weight matrix $W \in \mathbb{Z}_{\ge 0}^{N_{\mathrm{orb}} \times M}$, per-orbit thresholds $d_{\mathrm{need}}[1..N_{\mathrm{orb}}]$, block count $p$, time budget $T_{\max}$, worker threads $P=24$.
+\Ensure Valid block tuple $(c_1,\dots,c_p)$ proving $d(C) \ge d_{\mathrm{target}}$, or best near-miss diagnostics.
+\State Pre-filter and cap column pool to top $M_{\max}$ high-mean-weight columns (exact full pool when $M \le M_{\max}$).
+\ForAll{threads $\tau \in \{1, \dots, P\}$ \textbf{in parallel}}
+    \State Initialize $(c_1, \dots, c_p)$ randomly; set $w[i] \leftarrow \sum_{b=1}^p W[i, c_b]$ for all $i$.
+    \State Initialize orbit breakout weights $\alpha[i] \leftarrow 1$ and tabu tenures $\mathrm{tabu}[c] \leftarrow 0$.
+    \While{elapsed time $< T_{\max}$ \textbf{and} not solved}
+        \State Compute violating orbit set $V = \{i : w[i] < d_{\mathrm{need}}[i]\}$.
+        \If{$|V| = 0$}
+            \State \Return $(c_1, \dots, c_p)$ \Comment{Exact proof: $d(C) \ge d_{\mathrm{target}}$}
+        \EndIf
+        \If{$|V| \le 3$} \Comment{Deterministic exact full-pool $1$-swap finisher}
+            \For{$b = 1 \dots p$}
+                \For{$c' = 1 \dots M$}
+                    \If{$w[i] - W[i, c_b] + W[i, c'] \ge d_{\mathrm{need}}[i]$ for all $i \in V$, then for all $i$}
+                        \State \Return $(c_1,\dots,c_{b-1}, c', c_{b+1},\dots,c_p)$
+                    \EndIf
+                \EndFor
+            \EndFor
+        \EndIf
+        \State Pick a random slot $b \in \{1,\dots,p\}$ and evaluate $K$ random candidate replacements $c'$ using weighted deficit energy $E = \sum_{i : w'[i] < d_{\mathrm{need}}[i]} \alpha[i]\,(d_{\mathrm{need}}[i] - w'[i])$.
+        \State Apply best non-tabu (or aspiration-improving) swap $c_b \leftarrow c'$; set $\mathrm{tabu}[c_b] \leftarrow \text{step} + 7 + \mathrm{rand}(0..9)$.
+        \If{no strict improvement for $40$ steps}
+            \State Increment $\alpha[i] \leftarrow \min(500, \alpha[i] + 1)$ for all $i \in V$. \Comment{Breakout reweighting}
+        \EndIf
+    \EndWhile
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+The solver is implemented in Rust (\texttt{rustc 1.93.1}, compiled with \texttt{--release}, \texttt{lto="fat"}, and \texttt{target-cpu=native}) and executed on a 24-thread Intel Core i7-13700K workstation. For $N_{\mathrm{orb}} \approx 10^4$--$2.3\times 10^4$, constructing the full exact orbit-weight matrix takes $4$--$12$\,s, and every record reported in Section~\ref{sec:results} was solved to $|V| = 0$ in \textbf{$0.16$--$1.27$\,s} of search time.
+
+% ============================================================================
+\section{Computational Results and New Best-Known Linear Codes}\label{sec:results}
+% ============================================================================
+
+We synchronized live lower and upper bounds $[d_{\mathrm{LB}}, d_{\mathrm{UB}}]$ from Markus Grassl's \texttt{codetables.de}~\cite{Grassl2007} across $7{,}078$ parameter pairs in $\mathbb{F}_3, \mathbb{F}_4, \mathbb{F}_5, \mathbb{F}_7, \mathbb{F}_8, \mathbb{F}_9$ and systematically swept clean full-factor-period NQT matrices up to $q^k \le 2\times 10^7$. To prevent any spurious or duplicate claims, we strictly enforced two rules:
+\begin{itemize}
+    \item \textbf{Primitivity rule:} Every headline record is a brand-new primitive generator matrix constructed from scratch by Algorithm~\ref{alg:nqt}; none is obtained by puncturing, shortening, extending, or combining any pre-existing code from \texttt{codetables.de} or prior literature. Secondary punctured/extended corollaries derived strictly from our own five primitive codes are reported separately in Table~\ref{tab:corollaries}.
+    \item \textbf{Multi-source 2024--2026 novelty filter:} We explicitly excluded any parameters already reported in recent preprints or repositories (for instance, our solver independently rediscovered $[80,9,52]_5$ in $0.06$\,s and $[89,8,64]_7$ in $0.03$\,s, both of which we excluded because they appeared in late-2026 postings or were dominated by $[88,8,64]_7$).
+\end{itemize}
+
+\subsection{Primary Primitive World-Record Codes}
+
+Table~\ref{tab:primary} summarizes our five strictly non-dominated primary primitive world-record linear codes over $\Ffour$ and $\Fthree$. Over $\Ffour = \mathbb{F}_2[\omega]/(\omega^2 + \omega + 1)$, we obtain $[166, 11, 106]_4$ ($m = 41, p = 4, r = 2$). Over $\Fthree$, we discover two independent families: a prime-modulus $m = 73$ code $[221, 13, 127]_3$ achieving a \textbf{$+2$ jump} above the live \texttt{codetables.de} bound ($125 \to 127$), and three composite-modulus $m = 35$ codes at $p \in \{4, 5, 6\}$ giving $[143, 13, 78]_3$, $[177, 13, 99]_3$, and $[211, 13, 120]_3$.
+
+\begin{table}[t]
+\centering
+\caption{Five new primitive best-known linear codes $[n, k, d]_q$ improving Markus Grassl's live \texttt{codetables.de} (verified December 11, 2026). All five use $\lambda = 1$, $s = 1$, and full-period clean splits $\operatorname{per}_{\min}(h_1) = m$. Here $d(C_1)$ is the exact minimum distance of the codimension-$1$ subcode $C_1$ of length $pm$, and $A_d^{\mathrm{proj}} = A_d^{\mathrm{full}}/(q-1)$ is the exact number of projective minimum-weight codewords.}
+\label{tab:primary}
+\setlength{\tabcolsep}{4.5pt}
+\footnotesize
+\begin{tabular}{@{}ccccccccccrr@{}}
+\toprule
+$q$ & New $[n, k, d]_q$ & Old $d_{\mathrm{LB}}$ & $\Delta d$ & $d_{\mathrm{UB}}$ & $(m, p, r)$ & $C_1 = [pm, k-1, d(C_1)]_q$ & $A_{d(C_1)}^{\mathrm{proj}}$ & $A_d^{\mathrm{proj}}$ & $A_d^{\mathrm{full}}$ & Solve time \\
+\midrule
+$4$ & $[166, 11, 106]_4$ & $105$ & $+1$ & $115$ & $(41, 4, 2)$ & $[164, 10, 108]_4$ & $3{,}526$ & $615$ & $1{,}845$ & $0.93$\,s \\
+$3$ & $[221, 13, 127]_3$ & $125$ & $\mathbf{+2}$ & $137$ & $(73, 3, 2)$ & $[219, 12, 127]_3$ & $657$ & $1{,}241$ & $2{,}482$ & $0.43$\,s \\
+$3$ & $[211, 13, 120]_3$ & $119$ & $+1$ & $130$ & $(35, 6, 1)$ & $[210, 12, 120]_3$ & $805$ & $2{,}065$ & $4{,}130$ & $0.20$\,s \\
+$3$ & $[177, 13, 99]_3$  & $98$  & $+1$ & $108$ & $(35, 5, 2)$ & $[175, 12, 99]_3$  & $945$ & $1{,}680$ & $3{,}360$ & $0.16$\,s \\
+$3$ & $[143, 13, 78]_3$  & $77$  & $+1$ & $86$  & $(35, 4, 3)$ & $[140, 12, 78]_3$  & $1{,}925$ & $2{,}520$ & $5{,}040$ & $1.27$\,s \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{remark}[Structural Decomposition of Minimum-Weight Codewords]
+Observe the exact projective multiplicity balance in Table~\ref{tab:primary}. For $[166, 11, 106]_4$, our joint search produces a subcode $C_1 = [164, 10, 108]_4$ with $d(C_1) = 108 > 106$ (two above the overall distance!), so all $615$ projective weight-$106$ words lie strictly inside the coset $C \setminus C_1$. Conversely, for all four ternary codes, $d(C_1) = d(C)$ and the projective minimum-weight words decompose cleanly as $A_d^{\mathrm{proj}}(C) = A_d^{\mathrm{proj}}(C_1) + A_d^{\mathrm{proj}}(C \setminus C_1)$:
+\begin{align*}
+  [221, 13, 127]_3 &: 1241 = 657 + 584, &
+  [211, 13, 120]_3 &: 2065 = 805 + 1260,\\
+  [177, 13, 99]_3  &: 1680 = 945 + 735, &
+  [143, 13, 78]_3  &: 2520 = 1925 + 595.
+\end{align*}
+Because every coset word has nonzero entry $1$ in every tail coordinate while every subcode word has $0$ in every tail coordinate, puncturing the last coordinate lowers the weight of every coset word by $1$ while leaving $C_1$ unchanged---yielding exact minimum-weight multiplicities $584, 1260, 735, 595$ (and $615$ for $[165, 11, 105]_4$) for the first punctured corollaries!
+\end{remark}
+
+\subsection{Exact Algebraic Defining Polynomials}
+
+To make this paper 100\% self-contained, Table~\ref{tab:polys} lists the exact defining polynomials $q_{\mathrm{ext}}(x)$, $h_0(x)$, $h_1(x)$, and $f_1(x), \dots, f_p(x)$ for all five primary codes. For $\Ffour$, $\omega$ denotes a root of the Conway polynomial $\omega^2 + \omega + 1 = 0$ ($\omega^2 = \omega + 1$). Given $m, h_0, f_1, \dots, f_p$, and $r$ from Table~\ref{tab:polys}, the full $k \times (pm + r)$ generator matrix $G$ is reconstructed uniquely via~\eqref{eq:nqt_map} with $g_0(x) = (x^m - 1)/h_0(x)$ and $T = (1,\dots,1) \in \Fq^{1 \times r}$.
+
+\begin{table}[t]
+\centering
+\caption{Exact algebraic defining polynomials for all five primary primitive codes. For all four ternary codes, $q_{\mathrm{ext}}(x) = x + 2 = x - 1 \in \Fthree[x]$; for $[166,11,106]_4$, $q_{\mathrm{ext}}(x) = x + 1 \in \Ffour[x]$. In every case $h_0(x) = q_{\mathrm{ext}}(x) h_1(x) \mid (x^m - 1)$, $g_0(x) = (x^m - 1)/h_0(x)$, and block $b$ has first row $g_0(x) f_b(x) \bmod (x^m - 1)$.}
+\label{tab:polys}
+\scriptsize
+\begin{tabular}{@{}lp{12.6cm}@{}}
+\toprule
+Code & Exact Defining Polynomials \\
+\midrule
+$[166, 11, 106]_4$ &
+$m = 41,\; p = 4,\; r = 2,\; q_{\mathrm{ext}}(x) = x + 1$, $\omega^2 + \omega + 1 = 0$:\\
+& $h_0(x) = x^{11} + \omega x^{10} + \omega x^{7} + \omega^2 x^{6} + \omega^2 x^{5} + \omega x^{4} + \omega x + 1$\\
+& $h_1(x) = x^{10} + \omega^2 x^{9} + \omega^2 x^{8} + \omega^2 x^{7} + x^{6} + \omega x^{5} + x^{4} + \omega^2 x^{3} + \omega^2 x^{2} + \omega^2 x + 1$ (irreducible)\\
+& $f_1(x) = x^{7} + x^{5} + x^{4} + \omega^2 x^{3} + x^{2} + \omega^2 x + 1$\\
+& $f_2(x) = x^{8} + x^{7} + \omega x^{5} + \omega x^{4} + \omega^2 x^{3} + x^{2} + \omega x + 1$\\
+& $f_3(x) = x^{7} + \omega x^{5} + \omega^2 x^{4} + \omega^2 x^{3} + \omega x^{2} + x + \omega^2$\\
+& $f_4(x) = x^{8} + \omega x^{7} + x^{6} + \omega x^{5} + \omega^2 x^{4} + x^{3} + \omega x^{2} + \omega^2 x + 1$\\
+\midrule
+$[221, 13, 127]_3$ &
+$m = 73,\; p = 3,\; r = 2,\; q_{\mathrm{ext}}(x) = x + 2$:\\
+& $h_0(x) = x^{13} + x^{11} + x^{10} + 2x^{3} + 2x^{2} + 2$\\
+& $h_1(x) = x^{12} + x^{11} + 2x^{10} + 2x^{2} + x + 1$ (irreducible)\\
+& $f_1(x) = x^{9} + 2x^{5} + 2x^{3} + 2x + 1$\\
+& $f_2(x) = x^{9} + x^{8} + 2x^{7} + 2x^{5} + 2x^{3} + x^{2} + 1$\\
+& $f_3(x) = x^{6} + x^{5} + 2x^{4} + x^{2} + 2x + 2$\\
+\midrule
+$[211, 13, 120]_3$ &
+$m = 35,\; p = 6,\; r = 1,\; q_{\mathrm{ext}}(x) = x + 2$:\\
+& $h_0(x) = x^{13} + x^{12} + 2x^{10} + x^{9} + 2x^{8} + 2x^{7} + x^{6} + x^{5} + x^{4} + x^{3} + 2x^{2} + x + 2$\\
+& $h_1(x) = x^{12} + 2x^{11} + 2x^{10} + x^{9} + 2x^{8} + x^{7} + x^{5} + 2x^{4} + x^{2} + 1$ (irreducible, $\operatorname{ord}(h_1) = 35$)\\
+& $f_1(x) = x^{9} + x^{4} + 2x^{2} + x + 2$\\
+& $f_2(x) = x^{10} + 2x^{9} + x^{7} + x^{6} + x^{5} + 2x^{4} + 2x^{3} + 2x^{2} + 2$\\
+& $f_3(x) = x^{10} + 2x^{9} + 2x^{7} + 2x^{6} + 2x^{5} + x^{4} + 2x^{3} + x^{2} + 2$\\
+& $f_4(x) = x^{10} + 2x^{9} + x^{8} + 2x^{6} + x^{4} + 2x^{3} + x^{2} + x + 1$\\
+& $f_5(x) = x^{9} + x^{8} + 2x^{6} + 2x^{5} + x^{4} + x^{2} + 2x + 1$\\
+& $f_6(x) = x^{8} + 2x^{7} + 2x^{6} + 2x^{5} + x^{2} + 2x + 1$\\
+\midrule
+$[177, 13, 99]_3$ &
+$m = 35,\; p = 5,\; r = 2,\; q_{\mathrm{ext}}(x) = x + 2$, same $h_0(x), h_1(x)$ as $[211,13,120]_3$:\\
+& $f_1(x) = x^{7} + 2x^{6} + 2x^{4} + 2$\\
+& $f_2(x) = x^{10} + x^{9} + 2x^{5} + x^{4} + x^{3} + x^{2} + 2x + 1$\\
+& $f_3(x) = x^{8} + x^{6} + 2x^{5} + 2x^{4} + x^{2} + 2x + 2$\\
+& $f_4(x) = x^{8} + 2x^{7} + x^{6} + x^{4} + x^{2} + 2$\\
+& $f_5(x) = x^{9} + x^{6} + 2x^{5} + 2x^{3} + 2$\\
+\midrule
+$[143, 13, 78]_3$ &
+$m = 35,\; p = 4,\; r = 3,\; q_{\mathrm{ext}}(x) = x + 2$, same $h_0(x), h_1(x)$ as $[211,13,120]_3$:\\
+& $f_1(x) = x^{10} + x^{8} + x^{7} + x^{2} + 2$\\
+& $f_2(x) = x^{6} + x^{4} + 2x^{3} + 2x + 1$\\
+& $f_3(x) = x^{5} + 2x^{4} + x^{3} + x^{2} + x + 1$\\
+& $f_4(x) = x^{9} + x^{7} + 2x^{6} + 2x^{5} + x^{4} + 1$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Secondary Corollaries Derived Strictly from Our Primitive Codes}
+
+Puncturing the final coordinates or appending zero columns to our five primary codes in Table~\ref{tab:primary} immediately improves $14$ additional entries of Markus Grassl's live \texttt{codetables.de}, bringing the total to \textbf{19 improved entries} ($2$ over $\Ffour$ and $17$ over $\Fthree$). Every single corollary in Table~\ref{tab:corollaries} was verified independently by exhaustive enumeration in both Rust and pure Python.
+
+\begin{table}[t]
+\centering
+\caption{Fourteen verified secondary \texttt{codetables.de} improvements derived strictly by puncturing or zero-extending our five primary primitive codes (Table~\ref{tab:primary}). Combined with the $5$ primary codes, this yields $19$ live \texttt{codetables.de} improvements.}
+\label{tab:corollaries}
+\footnotesize
+\begin{tabular}{@{}clccccccrr@{}}
+\toprule
+$q$ & Parent Primary Code & Operation & Secondary $[n, k, d]_q$ & Old $d_{\mathrm{LB}}$ & $\Delta d$ & $d_{\mathrm{UB}}$ & $A_d^{\mathrm{proj}}$ & $A_d^{\mathrm{full}}$ \\
+\midrule
+$4$ & $[166, 11, 106]_4$ & Puncture last $1$ & $[165, 11, 105]_4$ & $104$ & $+1$ & $114$ & $615$ & $1{,}845$ \\
+\midrule
+$3$ & $[221, 13, 127]_3$ & Puncture last $1$ & $[220, 13, 126]_3$ & $124$ & $\mathbf{+2}$ & $136$ & $584$ & $1{,}168$ \\
+$3$ & $[221, 13, 127]_3$ & Puncture last $2$ & $[219, 13, 125]_3$ & $124$ & $+1$ & $135$ & $584$ & $1{,}168$ \\
+$3$ & $[221, 13, 127]_3$ & Puncture last $3$ & $[218, 13, 124]_3$ & $123$ & $+1$ & $135$ & $336$ & $672$ \\
+$3$ & $[221, 13, 127]_3$ & Puncture last $4$ & $[217, 13, 123]_3$ & $122$ & $+1$ & $134$ & $194$ & $388$ \\
+$3$ & $[221, 13, 127]_3$ & Zero-extend $+1$  & $[222, 13, 127]_3$ & $126$ & $+1$ & $137$ & $1{,}241$ & $2{,}482$ \\
+$3$ & $[221, 13, 127]_3$ & Zero-extend $+2$  & $[223, 13, 127]_3$ & $126$ & $+1$ & $138$ & $1{,}241$ & $2{,}482$ \\
+\midrule
+$3$ & $[211, 13, 120]_3$ & Puncture last $1$ & $[210, 13, 119]_3$ & $118$ & $+1$ & $129$ & $1{,}260$ & $2{,}520$ \\
+$3$ & $[211, 13, 120]_3$ & Puncture last $2$ & $[209, 13, 118]_3$ & $117$ & $+1$ & $129$ & $693$ & $1{,}386$ \\
+\midrule
+$3$ & $[177, 13, 99]_3$  & Puncture last $1$ & $[176, 13, 98]_3$  & $97$  & $+1$ & $107$ & $735$ & $1{,}470$ \\
+$3$ & $[177, 13, 99]_3$  & Puncture last $2$ & $[175, 13, 97]_3$  & $96$  & $+1$ & $106$ & $735$ & $1{,}470$ \\
+$3$ & $[177, 13, 99]_3$  & Zero-extend $+1$  & $[178, 13, 99]_3$  & $98$  & $+1$ & $108$ & $1{,}680$ & $3{,}360$ \\
+\midrule
+$3$ & $[143, 13, 78]_3$  & Puncture last $1$ & $[142, 13, 77]_3$  & $76$  & $+1$ & $85$  & $595$ & $1{,}190$ \\
+$3$ & $[143, 13, 78]_3$  & Puncture last $2$ & $[141, 13, 76]_3$  & $75$  & $+1$ & $84$  & $595$ & $1{,}190$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Zero-Trust Exact Verification and Literature Audit}\label{sec:verification}
+
+Because heuristic minimum-distance estimates (such as information-set decoding or random sampling) can silently overestimate $d(C)$, we enforced a five-gate zero-trust verification protocol on every code in Tables~\ref{tab:primary} and~\ref{tab:corollaries}:
+\begin{enumerate}
+    \item \textbf{Exact Rust Projective Exhaustive Enumeration:} Using a dedicated verification binary (\texttt{verify-exact}) over Gray-ordered projective message vectors, all $(3^{13}-1)/2 = 797{,}161$ projective codewords (for $\Fthree, k=13$) and all $(4^{11}-1)/3 = 1{,}398{,}101$ projective codewords (for $\Ffour, k=11$) were checked in $0.010$--$0.021$\,s per code, confirming $\operatorname{rank}(G) = k$, exact $d(C)$, and exact $A_d^{\mathrm{proj}}$.
+    \item \textbf{Independent Pure-Python Exhaustive Verifier:} A separate pure-Python verifier written from scratch with zero shared code confirmed identical $\operatorname{rank}(G) = k$, exact $d(C)$, and bit-for-bit identical $A_d^{\mathrm{proj}}$ and $A_d^{\mathrm{full}}$ on all $5$ primary codes and all $14$ secondary corollaries, plus explicit minimum-weight witness vectors $(\mathbf{u}, \mathbf{c})$. For $[166, 11, 106]_4$, an independent Brouwer--Zimmermann verification also found $15$ disjoint size-$11$ information sets proving $d \ge 106$.
+    \item \textbf{Negative Tamper Tests:} For every primary code, passing \texttt{--claimed-d} $d+1$ to the independent Python verifier returned exit code $1$ (rejection), and perturbing entry $G_{0,0} \mapsto G_{0,0} + 1 \pmod{q}$ dropped the exact minimum distance by $1$ ($106\to 105$, $127\to 126$, $120\to 119$, $99\to 98$, $78\to 77$).
+    \item \textbf{Algebraic and \textsc{Magma}/\textsc{SageMath} Round-Trip Checks:} For each primary code, our exporter independently reconstructed $G_{\mathrm{alg}}$ from the polynomials in Table~\ref{tab:polys}, generated runnable \textsc{Magma} (\texttt{.m}) and \textsc{SageMath} (\texttt{.sage}) verification scripts containing both explicit matrices and algebraic polynomial reconstruction assertions, parsed the emitted scripts back to integer matrices, and asserted $G_{\mathrm{alg}} = G_{\mathrm{json}} = G_{\mathrm{Magma}} = G_{\mathrm{Sage}}$.
+    \item \textbf{Live \texttt{codetables.de} and 2024--2026 Literature Audit:} On December 11, 2026, we queried live \texttt{codetables.de/BKLC/BKLC.php} on all $19$ improved parameter triples as well as all neighboring entries $(n-1, k)$, $(n+1, k)$, and $(n+1, k+1)$, confirming that none of our five primary codes follows by puncturing, extending, or shortening any existing database entry. We additionally downloaded and parsed the complete full text of Yu, Chen, Sun, and Zhu (August 2026)~\cite{YuChenSunZhu2026} (which reports new $\Fthree$ and $\Ffour$ Abelian codes via genetic algorithms and Construction~X), extracting all $58$ $[n,k,d]$ tuples and verifying \textbf{zero conflicts or dominances} against all five primary codes. Targeted searches across coding-theory literature through December 2026 confirmed zero prior reports of any of our five primary codes or strictly stronger neighbors.
+\end{enumerate}
+
+% ============================================================================
+\section{Conclusion and Reproducibility}
+% ============================================================================
+
+We have demonstrated that formulating Construction~X over nested $1$-generator quasi-twisted codes as a single joint orbit-weight optimization problem with per-orbit distance thresholds---combined with clean full-factor-period check polynomials and Breakout Tabu Search with a deterministic $1$-swap finisher---yields five new primitive best-known linear codes over $\Fthree$ and $\Ffour$ and $19$ total improvements to Markus Grassl's \texttt{codetables.de}, including $+2$ distance improvements at $[221, 13, 127]_3$ and $[220, 13, 126]_3$.
+
+All five codes are completely specified by the compact polynomials in Table~\ref{tab:polys}. Complete runnable \textsc{Magma} (\texttt{.m}), \textsc{SageMath} (\texttt{.sage}), and JSON certificates, together with the independent pure-Python verifier and verbatim verification logs, are archived publicly at
+\begin{center}
+\url{https://github.com/jeckside/nonbinary-linear-code-records}
+\end{center}
+and packaged for submission to \texttt{codetables.de} with the following SHA-256 digests:
+\begin{itemize}\footnotesize
+    \item \texttt{RECORD\_GF4\_166\_11\_106.m}: \texttt{0e647342771f94767d9b4b8780ccd5642a387b004097026248d82487ac86d43f}
+    \item \texttt{RECORD\_GF3\_221\_13\_127.m}: \texttt{59656c112eafae089e608078e7fbdab224b59775b0f9aa209a5a8e7b24804ef2}
+    \item \texttt{RECORD\_GF3\_211\_13\_120.m}: \texttt{1122b51678f0411250b48fdacb4f7e218e45c59e6400665f0834dea8a2e4879f}
+    \item \texttt{RECORD\_GF3\_177\_13\_99.m}: \texttt{678749a954057ce5e07b877a15c9328b84ba2db1ed4fa25f4679d542fda611cc}
+    \item \texttt{RECORD\_GF3\_143\_13\_78.m}: \texttt{6f884ac2f7e0a0469e89f9e132088957a12f52d8a2585af8eb990974c590657a}
+\end{itemize}
+Future work includes extending the joint nested-orbit formulation to multi-step Construction~X3 chains ($C_2 \subset C_1 \subset C_0$), $2$-generator QT supercodes paired with Brouwer--Zimmermann exact verification for $k \ge 14$, and mixed-length generalized quasi-twisted blocks over $\mathbb{F}_5, \mathbb{F}_7, \mathbb{F}_8, \mathbb{F}_9$.
+
+% ============================================================================
+\begin{thebibliography}{9}
+
+\bibitem{Grassl2007}
+M.~Grassl,
+\emph{Bounds on the minimum distance of linear codes and quantum codes},
+Online database available at \url{https://www.codetables.de}, accessed December 11, 2026.
+
+\bibitem{AydinSiapRayChaudhuri2001}
+N.~Aydin, I.~Siap, and D.~K.~Ray-Chaudhuri,
+``The structure of $1$-generator quasi-twisted codes and new linear codes,''
+\emph{Designs, Codes and Cryptography}, vol.~24, no.~3, pp.~313--326, 2001.
+
+\bibitem{ChenAydinGulliver2012}
+E.~Z.~Chen, N.~Aydin, and T.~A.~Gulliver,
+``On the construction of new quasi-twisted codes over small finite fields,''
+\emph{Discrete Mathematics, Algorithms and Applications}, 2012.
+
+\bibitem{AkreAydinHarringtonMatthews2023}
+D.~Akre, N.~Aydin, M.~J.~Harrington, and S.~Matthews,
+``A generalization of cyclic codes and new linear codes,''
+\emph{Designs, Codes and Cryptography}, vol.~91, pp.~1489--1506, 2023.
+
+\bibitem{Sloane1972}
+N.~J.~A.~Sloane, S.~M.~Reddy, and C.-L.~Chen,
+``New binary codes,''
+\emph{IEEE Transactions on Information Theory}, vol.~18, no.~4, pp.~503--510, 1972.
+
+\bibitem{BrouwerZimmermann1996}
+A.~E.~Brouwer and K.-H.~Zimmermann,
+``Integral Hecke modules, integral generalized Reed--Muller codes, and linear codes,''
+\emph{Proc.\ Workshop on Coding and Cryptography}, 1996; see also M.~Grassl,
+``Searching for linear codes with large minimum distance,'' in \emph{Discovering Mathematics with Magma}, Springer, pp.~287--313, 2006.
+
+\bibitem{YuChenSunZhu2026}
+C.~Yu, H.~Chen, Z.~Sun, and S.~Zhu,
+``Constructing good Abelian codes via shift bounds and genetic algorithms,''
+\emph{arXiv preprint arXiv:2608.18664}, August 2026.
+
+\end{thebibliography}
+
+\end{document}

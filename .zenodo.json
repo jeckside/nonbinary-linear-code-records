@@ -1,0 +1,24 @@
+{
+  "title": "New Non-Binary Linear Codes via Joint Nested Quasi-Twisted Orbit Optimization",
+  "upload_type": "publication",
+  "publication_type": "preprint",
+  "description": "We present a joint orbit-weight matrix optimization framework for constructing primitive linear codes of the Construction X type from nested 1-generator quasi-twisted (QT) codes over finite fields GF(q). Using a 24-thread Rust Breakout Tabu Search with a deterministic full-pool 1-swap finisher and clean full-factor-period check-polynomial splits, we discover five new primitive best-known linear codes improving Markus Grassl's live codetables.de database: [166, 11, 106]_4 (105 -> 106, +1), [221, 13, 127]_3 (125 -> 127, +2), [211, 13, 120]_3 (119 -> 120, +1), [177, 13, 99]_3 (98 -> 99, +1), and [143, 13, 78]_3 (77 -> 78, +1). Together with 14 verified secondary punctured and zero-extended corollaries derived strictly from our own five primitive codes (including +2 at [220, 13, 126]_3), these constructions improve 19 entries of codetables.de. Includes the compiled 9-page preprint PDF, LaTeX source, runnable Magma (.m) and SageMath (.sage) scripts, JSON certificates, independent pure-Python exhaustive verifier, verbatim logs, and SHA-256 checksums.",
+  "creators": [
+    {
+      "name": "Volokitin, Eugene",
+      "affiliation": "Saint Petersburg State University of Aerospace Instrumentation (SUAI)"
+    }
+  ],
+  "keywords": [
+    "linear codes",
+    "best-known linear codes",
+    "quasi-twisted codes",
+    "Construction X",
+    "orbit-weight matrix",
+    "ternary codes",
+    "quaternary codes",
+    "codetables.de"
+  ],
+  "license": "MIT",
+  "access_right": "open"
+}

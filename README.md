@@ -1,11 +1,13 @@
 # New Non-Binary Linear Codes via Joint Nested Quasi-Twisted Orbit Optimization
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25084522.svg)](https://doi.org/10.5281/zenodo.25084522)
 [![Field](https://img.shields.io/badge/Fields-GF(3)%20%7C%20GF(4)-blue)]()
 [![Records](https://img.shields.io/badge/codetables.de%20Improvements-19%20(5%20Primitive%20%2B%2014%20Corollaries)-brightgreen)]()
 [![Verification](https://img.shields.io/badge/Verification-100%25%20Exhaustive%20Exact-success)]()
 
 **Author:** Eugene Volokitin (`volokitineugene@gmail.com`)  
 **Affiliation:** Saint Petersburg State University of Aerospace Instrumentation (SUAI), Saint Petersburg, Russia  
+**DOI (Zenodo Preprint):** [`10.5281/zenodo.25084522`](https://doi.org/10.5281/zenodo.25084522) ([Zenodo Record](https://zenodo.org/records/25084522))  
 **Preprint:** [`paper/paper.pdf`](paper/paper.pdf) ([LaTeX source](paper/paper.tex), [arXiv tarball](paper/arxiv_submission.tar.gz))
 
 ---
@@ -83,7 +85,11 @@ All SHA-256 digests and verbatim Rust + Python exhaustive logs are archived in [
 @misc{volokitin2026nqt,
   author       = {Volokitin, Eugene},
   title        = {New Non-Binary Linear Codes via Joint Nested Quasi-Twisted Orbit Optimization},
+  month        = dec,
   year         = {2026},
-  howpublished = {\url{https://github.com/jeckside/nonbinary-linear-code-records}}
+  publisher    = {Zenodo},
+  version      = {v1.0.1},
+  doi          = {10.5281/zenodo.25084522},
+  url          = {https://doi.org/10.5281/zenodo.25084522}
 }
 ```
